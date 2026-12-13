@@ -1,0 +1,651 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>心電圖模擬 · ECG 節律產生器</title>
+<meta name="description" content="以 P/QRS/T 波形組件即時合成 12 種心電圖節律：正常竇性、心房顫動、室性心搏過速、心室顫動、房室傳導阻滯、ST 上升等，附判讀測驗。">
+<style>
+:root{
+  --bg:#0a0f1a; --panel:#121a2c; --panel2:#182238; --ink:#e8edf8; --muted:#9aa7c7;
+  --line:#263355; --accent:#2ee66b; --accent2:#ffb020; --danger:#ff5d73; --cyan:#38d6c4;
+  --radius:16px;
+}
+*{box-sizing:border-box}
+html{-webkit-text-size-adjust:100%}
+body{margin:0;font-family:system-ui,-apple-system,"PingFang TC","Microsoft JhengHei","Noto Sans TC",sans-serif;
+  background:radial-gradient(1100px 500px at 15% -10%,#123524 0,transparent 55%),var(--bg);color:var(--ink);line-height:1.55}
+.wrap{max-width:1080px;margin:0 auto;padding:16px 14px 40px}
+header{padding:22px 4px 8px}
+.badge{display:inline-block;background:#0d2b1a;color:#7bf0a4;border:1px solid #1f5c38;
+  padding:2px 10px;border-radius:999px;font-size:.8rem;font-weight:600}
+h1{margin:.35em 0 .15em;font-size:clamp(1.7rem,5vw,2.5rem);letter-spacing:.02em}
+.sub{color:var(--muted);margin:0;max-width:46em}
+.stats{display:grid;grid-template-columns:repeat(2,1fr);gap:10px;margin:16px 0}
+@media(min-width:720px){.stats{grid-template-columns:repeat(4,1fr)}}
+.stat{background:var(--panel);border:1px solid var(--line);border-radius:var(--radius);padding:10px 14px}
+.stat .lab{font-size:.78rem;color:var(--muted)}
+.stat .val{font-size:1.45rem;font-weight:700;font-variant-numeric:tabular-nums}
+.stat .unit{font-size:.8rem;color:var(--muted);font-weight:400}
+.monitor{background:#04140a;border:1px solid #1f5c38;border-radius:var(--radius);padding:10px}
+canvas#ecg{width:100%;height:240px;display:block;background:#04140a;border-radius:10px}
+@media(min-width:720px){canvas#ecg{height:300px}}
+.grid{display:grid;gap:14px;margin-top:14px}
+@media(min-width:900px){.grid{grid-template-columns:1.5fr 1fr}}
+.card{background:var(--panel);border:1px solid var(--line);border-radius:var(--radius);padding:16px}
+.card h2{margin:0 0 10px;font-size:1.05rem}
+.card h3{margin:14px 0 6px;font-size:.95rem}
+.row{display:flex;flex-wrap:wrap;gap:10px;align-items:center;justify-content:space-between}
+.seg{display:inline-flex;background:#0d1330;border:1px solid var(--line);border-radius:999px;padding:3px;gap:2px}
+.seg button{border:0;background:transparent;color:var(--muted);padding:5px 12px;border-radius:999px;cursor:pointer;font:inherit;font-size:.88rem}
+.seg button[aria-pressed="true"]{background:var(--accent);color:#04240f;font-weight:700}
+.ctl{margin:14px 0}
+.ctl label{display:flex;justify-content:space-between;font-size:.92rem;margin-bottom:4px}
+.ctl label output{font-weight:700;color:var(--accent);font-variant-numeric:tabular-nums}
+input[type=range]{width:100%;accent-color:var(--accent);height:32px;cursor:pointer}
+input[type=range]:disabled{opacity:.35;cursor:not-allowed}
+.hint{font-size:.8rem;color:var(--muted)}
+.btn{border:1px solid var(--line);background:var(--panel2);color:var(--ink);border-radius:12px;
+  padding:10px 14px;font:inherit;cursor:pointer;min-height:44px}
+.btn:hover{border-color:var(--accent)}
+.btn:disabled{opacity:.45;cursor:not-allowed}
+.btn.primary{background:var(--accent);color:#04240f;font-weight:800;border-color:var(--accent)}
+.rhythms{display:grid;grid-template-columns:repeat(2,1fr);gap:8px}
+@media(min-width:720px){.rhythms{grid-template-columns:repeat(3,1fr)}}
+.rhythms .btn{text-align:left;padding:9px 12px}
+.rhythms .btn small{display:block;color:var(--muted);font-size:.74rem}
+.rhythms .btn[aria-pressed="true"]{border-color:var(--accent);box-shadow:0 0 0 1px var(--accent) inset;background:#0d2b1a}
+.sev{display:inline-block;padding:1px 9px;border-radius:999px;font-size:.76rem;font-weight:700;vertical-align:2px}
+.sev.ok{background:#0d2b1a;color:#7bf0a4;border:1px solid #1f5c38}
+.sev.warn{background:#33270a;color:#ffd166;border:1px solid #6b5210}
+.sev.crit{background:#3a0f18;color:#ff8fa0;border:1px solid #7a2233}
+ul.feat{margin:6px 0;padding-left:1.25em}
+ul.feat li{margin:3px 0}
+.legend{display:flex;flex-wrap:wrap;gap:8px;margin-top:8px}
+.legend span{background:#0d1330;border:1px solid var(--line);border-radius:10px;padding:6px 10px;font-size:.84rem}
+.legend b{color:var(--cyan)}
+.quiz-opts{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:10px}
+.quiz-opts .btn{text-align:left}
+.quiz-opts .btn.correct{border-color:var(--accent);background:#0d2b1a}
+.quiz-opts .btn.wrong{border-color:var(--danger);background:#3a0f18}
+.score{font-variant-numeric:tabular-nums;font-weight:700}
+footer{margin-top:22px;color:var(--muted);font-size:.82rem;border-top:1px solid var(--line);padding-top:14px}
+a{color:#8ab4ff}
+:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+</style>
+</head>
+<body>
+<div class="wrap">
+<header>
+  <span class="badge">ECG 波形合成 · P / QRS / T 組件模型</span>
+  <h1>💓 心電圖模擬</h1>
+  <p class="sub">每一條波形都由程式即時合成：P 波（心房去極化）、QRS 複合波（心室去極化）與
+  T 波（心室再極化）以高斯函數疊加，再依節律規則排程心跳——不是圖片，也不是預錄動畫。
+  切換 12 種節律、調整心率，最後用測驗模式考考自己的判讀。</p>
+</header>
+
+<div class="stats">
+  <div class="stat"><div class="lab">心室率</div><div class="val"><span id="statHr">72</span> <span class="unit">bpm</span></div></div>
+  <div class="stat"><div class="lab">目前節律</div><div class="val" id="statRhythm" style="font-size:1.15rem">正常竇性心律</div></div>
+  <div class="stat"><div class="lab">RR 間期（約）</div><div class="val"><span id="statRr">0.83</span> <span class="unit">秒</span></div></div>
+  <div class="stat"><div class="lab">危急程度（教學分類）</div><div class="val" id="statSev" style="font-size:1.15rem">正常</div></div>
+</div>
+
+<div class="monitor">
+  <canvas id="ecg" width="960" height="300" aria-label="心電圖波形畫布"></canvas>
+  <div class="row" style="margin-top:8px">
+    <div>
+      <button class="btn" id="playBtn" aria-pressed="true">⏸ 暫停</button>
+      <button class="btn" id="beepBtn" aria-pressed="false">🔇 嗶聲</button>
+    </div>
+    <div class="seg" role="group" aria-label="掃描速度">
+      <button data-sweep="10" aria-pressed="false">慢速</button>
+      <button data-sweep="6" aria-pressed="true">25 mm/s</button>
+      <button data-sweep="3.5" aria-pressed="false">50 mm/s</button>
+    </div>
+  </div>
+</div>
+
+<div class="grid">
+  <section class="card">
+    <h2>選擇節律</h2>
+    <div class="rhythms" id="rhythmGrid"></div>
+    <div class="ctl">
+      <label for="hrSlider">心率 <output id="hrOut">72 bpm</output></label>
+      <input type="range" id="hrSlider" min="30" max="200" step="1" value="72">
+      <div class="hint" id="hrHint">滑桿範圍會依節律自動調整（例如室性心搏過速為 120–220 bpm）。</div>
+    </div>
+  </section>
+
+  <section class="card" id="infoCard">
+    <h2><span id="infoName">正常竇性心律</span> <span class="sev ok" id="infoSev">正常</span></h2>
+    <div class="hint" id="infoEn">Normal sinus rhythm</div>
+    <p id="infoDesc" style="margin:8px 0"></p>
+    <h3>判讀要點</h3>
+    <ul class="feat" id="infoFeat"></ul>
+    <div class="legend">
+      <span><b>P 波</b> 心房去極化</span>
+      <span><b>QRS</b> 心室去極化</span>
+      <span><b>T 波</b> 心室再極化</span>
+      <span><b>PR 間期</b> 房室傳導時間</span>
+    </div>
+  </section>
+</div>
+
+<section class="card" style="margin-top:14px" id="quizCard">
+  <div class="row">
+    <h2 style="margin:0">🎯 判讀測驗</h2>
+    <div class="score" id="quizScore">得分 0 / 0 · 連勝 0</div>
+  </div>
+  <p class="hint" style="margin:8px 0 0">按下開始後，監視器會顯示一種隨機節律（名稱隱藏），從四個選項中選出正確答案。</p>
+  <div id="quizArea">
+    <button class="btn primary" id="quizStart" style="margin-top:10px">開始測驗</button>
+  </div>
+</section>
+
+<section class="card" style="margin-top:14px">
+  <h2>波形是怎麼合成的？</h2>
+  <p>每個心跳由數個高斯函數疊加而成：P 波（振幅約 0.16）、Q 波小凹陷、R 波主峰（振幅 1.0）、
+  S 波凹陷與 T 波（振幅約 0.32，位置隨 RR 間期以平方根縮放，模擬 QT 間期隨心率變化）。
+  不同節律改變的是「排程規則」與「組件形狀」：心房顫動讓 RR 間期隨機不規則並拿掉 P 波、
+  加上顫動基線；室性心搏過速使用寬大畸形的 QRS 且無 P 波；房室傳導阻滯讓 PR 間期逐搏延長
+  直到一個 QRS 被「吃掉」（Wenckebach 現象）；ST 上升則抬高 QRS 後的 ST 段。
+  心室顫動與心搏停止沒有組織性的心跳，前者以多個不同頻率正弦波疊加成混亂波形，後者近乎平線。</p>
+</section>
+
+<footer>
+  <p><strong>免責聲明：</strong>本頁為教育用途的波形合成示範，節律分類與危急程度為教學簡化，
+  非醫療建議，不能取代專業診斷。真實心電圖判讀需結合臨床情境與完整導程；
+  若身體不適或懷疑心臟問題，請立即就醫或撥打緊急電話。</p>
+</footer>
+</div>
+<script>
+"use strict";
+/* ============ ECG waveform synthesis core (pure, testable) ============ */
+const TAU = Math.PI * 2;
+function gauss(t, mu, sig) { const d = (t - mu) / sig; return Math.exp(-0.5 * d * d); }
+function mulberry32(seed) {
+  let a = seed >>> 0;
+  return function () {
+    a |= 0; a = (a + 0x6D2B79F5) | 0;
+    let t = Math.imul(a ^ (a >>> 15), 1 | a);
+    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
+
+const RHYTHMS = [
+  { id:"nsr", name:"正常竇性心律", en:"Normal sinus rhythm", hr:72, hrMin:60, hrMax:100, sev:"ok", sevLabel:"正常",
+    desc:"竇房結規律放電，每個 QRS 前都有一個 P 波，PR 間期固定，心率 60–100 bpm。",
+    features:["心率 60–100 bpm，節律規則","每個 QRS 前都有 P 波","PR 間期固定（約 0.12–0.20 秒）","QRS 窄（< 0.12 秒）"] },
+  { id:"sinus-tachy", name:"竇性心搏過速", en:"Sinus tachycardia", hr:130, hrMin:101, hrMax:180, sev:"warn", sevLabel:"注意",
+    desc:"竇房結放電過快（> 100 bpm），波形形態與正常竇性相同，只是變快。常見於運動、發燒、疼痛、脫水或焦慮，是身體的代償反應。",
+    features:["心率 > 100 bpm，節律規則","每個 QRS 前仍有 P 波","形態正常，重點是找出變快的原因"] },
+  { id:"sinus-brady", name:"竇性心搏過緩", en:"Sinus bradycardia", hr:45, hrMin:30, hrMax:59, sev:"warn", sevLabel:"注意",
+    desc:"竇房結放電過慢（< 60 bpm）。運動員或睡眠中常見且多半無害；若伴隨頭暈、昏厥則需評估。",
+    features:["心率 < 60 bpm，節律規則","每個 QRS 前都有 P 波","無症狀者常不需治療"] },
+  { id:"afib", name:"心房顫動", en:"Atrial fibrillation", hr:110, hrMin:60, hrMax:180, sev:"warn", sevLabel:"注意",
+    desc:"心房混亂放電，沒有真正的 P 波，基線呈細顫；房室結不規則地放行訊號，使心室節律「不規則的不規則」。",
+    features:["無 P 波，基線顫動","RR 間期完全不規則","QRS 通常窄","需評估中風預防（抗凝血）"] },
+  { id:"flutter", name:"心房撲動", en:"Atrial flutter", hr:75, hrMin:50, hrMax:150, sev:"warn", sevLabel:"注意",
+    desc:"心房以約 300 次/分的規律迴路放電，形成鋸齒狀撲動波；房室結常以 4:1 傳導，心室率約 75 bpm。",
+    features:["鋸齒狀基線（撲動波約 300/分）","無等電位基線段","傳導比例常為 2:1、3:1 或 4:1"] },
+  { id:"avblock", name:"房室傳導阻滯", en:"AV block (Wenckebach)", hr:72, hrMin:50, hrMax:100, sev:"warn", sevLabel:"注意",
+    desc:"二度 I 型（Wenckebach）：PR 間期逐搏延長，直到一個 P 波後面沒有 QRS（漏搏），然後週期重來。此處心率滑桿為心房率。",
+    features:["PR 間期逐搏變長","週期性漏掉一個 QRS","P 波本身規律出現"] },
+  { id:"pac", name:"心房早期收縮", en:"Premature atrial contraction (PAC)", hr:72, hrMin:50, hrMax:110, sev:"ok", sevLabel:"多半良性",
+    desc:"心房提早放電：出現一個提早、形態略不同的 P 波，後接窄 QRS，之後有一個較短的代償間歇。此處每 4 搏出現一次。",
+    features:["提早出現的 P 波（形態不同）","QRS 窄（傳導正常）","其後間歇較短"] },
+  { id:"pvc", name:"心室早期收縮", en:"Premature ventricular contraction (PVC)", hr:72, hrMin:50, hrMax:110, sev:"warn", sevLabel:"注意",
+    desc:"心室提早放電：寬大畸形的 QRS 前沒有 P 波，T 波方向與主波相反，其後有完全代償間歇。此處每 4 搏出現一次。",
+    features:["提早、寬大畸形的 QRS","前面沒有 P 波","T 波與主波方向相反","完全代償間歇"] },
+  { id:"stemi", name:"ST 上升（心肌梗塞示意）", en:"ST elevation (STEMI, schematic)", hr:85, hrMin:50, hrMax:140, sev:"crit", sevLabel:"危急",
+    desc:"冠狀動脈急性阻塞時，QRS 後的 ST 段明顯抬高並與 T 波融合（墓碑狀）。此為單一導程示意，真實判讀需看多個導程與臨床表現。",
+    features:["ST 段抬高、與 T 波融合","是急性心肌梗塞的警訊","需立即就醫評估"] },
+  { id:"vtach", name:"室性心搏過速", en:"Ventricular tachycardia", hr:170, hrMin:120, hrMax:220, sev:"crit", sevLabel:"危急",
+    desc:"心室以 120–220 bpm 快速規律放電：寬大畸形的 QRS 連續出現、沒有 P 波。可能迅速惡化為心室顫動。",
+    features:["心率 120–220 bpm，規則","寬 QRS、無 P 波","屬危急節律，需緊急處置"] },
+  { id:"vfib", name:"心室顫動", en:"Ventricular fibrillation", hr:0, hrMin:0, hrMax:0, sev:"crit", sevLabel:"危急",
+    desc:"心室混亂顫動、沒有有效收縮，波形雜亂無組織、振幅與頻率不斷變化。心臟無法泵血，需立即 CPR 與電擊去顫。",
+    features:["無可辨認的 QRS","波形混亂、振幅不一","無脈搏，需立即 CPR + 去顫"] },
+  { id:"asystole", name:"心搏停止", en:"Asystole", hr:0, hrMin:0, hrMax:0, sev:"crit", sevLabel:"危急",
+    desc:"沒有電氣活動，近乎平線。需確認導線連接與增益，並立即 CPR；電擊對心搏停止無效。",
+    features:["近乎平線","先排除導線脫落","CPR + 腎上腺素，不電擊"] },
+];
+const RHYTHM_BY_ID = {};
+RHYTHMS.forEach((r, i) => { r.seed = 1234 + i * 7919; RHYTHM_BY_ID[r.id] = r; });
+
+/* Beat scheduling: returns [{qrs: t|null, p: t|null, kind, pr}] anchored from t=0. */
+function generateBeats(id, hr, duration) {
+  const beats = [];
+  if (id === "vfib" || id === "asystole" || !(hr > 0)) return beats;
+  const rr = 60 / hr;
+  const rng = mulberry32(RHYTHM_BY_ID[id] ? RHYTHM_BY_ID[id].seed : 42);
+  if (id === "avblock") {
+    const prs = [0.16, 0.24, 0.32, null]; // Wenckebach: PR lengthens, then dropped QRS
+    let i = 0;
+    for (let p = 0.3; p < duration + 1; p += rr, i++) {
+      const pr = prs[i % 4];
+      if (pr === null) beats.push({ qrs: null, p: p, kind: "p-only", pr: null });
+      else beats.push({ qrs: p + pr, p: p, kind: "normal", pr: pr });
+    }
+    return beats;
+  }
+  if (id === "afib") {
+    let t = 0.4;
+    while (t < duration + 1) {
+      beats.push({ qrs: t, p: null, kind: "normal", pr: null });
+      t += rr * (0.55 + rng() * 0.95); // irregularly irregular RR
+    }
+    return beats;
+  }
+  if (id === "pvc" || id === "pac") {
+    const coupling = id === "pvc" ? 0.58 : 0.68;
+    let t = 0.4, count = 0;
+    while (t < duration + 1) {
+      count++;
+      if (count % 4 === 0) {
+        const et = t - rr * (1 - coupling); // premature
+        if (id === "pvc") beats.push({ qrs: et, p: null, kind: "pvc", pr: null });
+        else beats.push({ qrs: et, p: et - 0.14, kind: "pac", pr: 0.14 });
+        t = id === "pvc" ? t + rr : t + rr * 0.92; // compensatory / reset pause
+      } else {
+        beats.push({ qrs: t, p: t - 0.16, kind: "normal", pr: 0.16 });
+        t += rr;
+      }
+    }
+    return beats;
+  }
+  for (let t = 0.4; t < duration + 1; t += rr) {
+    if (id === "vtach") beats.push({ qrs: t, p: null, kind: "wide", pr: null });
+    else if (id === "flutter") beats.push({ qrs: t, p: null, kind: "normal", pr: null });
+    else beats.push({ qrs: t, p: t - 0.16, kind: id === "stemi" ? "stemi" : "normal", pr: 0.16 });
+  }
+  return beats;
+}
+
+/* One beat's contribution at time t (Gaussian P/Q/R/S/T components). */
+function beatValue(beat, t, rr) {
+  let v = 0;
+  if (beat.p != null) {
+    if (beat.kind === "pac") v += 0.22 * gauss(t, beat.p, 0.02) - 0.08 * gauss(t, beat.p + 0.05, 0.018);
+    else v += 0.16 * gauss(t, beat.p, 0.022);
+  }
+  if (beat.qrs == null) return v;
+  const d = t - beat.qrs;
+  if (beat.kind === "pvc") {
+    v += -0.18 * gauss(d, -0.05, 0.02) + 1.25 * gauss(d, 0, 0.034) - 0.5 * gauss(d, 0.38, 0.055);
+  } else if (beat.kind === "wide") {
+    v += 1.1 * gauss(d, 0, 0.04) - 0.55 * gauss(d, 0.34, 0.06);
+  } else {
+    v += -0.12 * gauss(d, -0.02, 0.006) + 1.0 * gauss(d, 0, 0.0075) - 0.28 * gauss(d, 0.026, 0.009);
+    if (beat.kind === "stemi") {
+      v += 0.42 * gauss(d, 0.13, 0.085) + 0.5 * gauss(d, 0.30, 0.07); // elevated ST merging into T
+    } else {
+      const qt = 0.34 * Math.sqrt(Math.min(Math.max(rr, 0.25), 1.6)); // QT shortens as rate rises
+      v += 0.32 * gauss(d, qt, 0.032);
+    }
+  }
+  return v;
+}
+
+function baseline(id, t) {
+  if (id === "asystole") return 0.012 * Math.sin(TAU * 0.25 * t);
+  if (id === "vfib") {
+    const mod = 0.75 + 0.35 * Math.sin(TAU * 0.21 * t + 1);
+    return mod * (0.5 * Math.sin(TAU * 4.7 * t) + 0.38 * Math.sin(TAU * 6.31 * t + 1.7)
+      + 0.26 * Math.sin(TAU * 9.13 * t + 0.4) + 0.15 * Math.sin(TAU * 13.7 * t + 2.9));
+  }
+  if (id === "afib") return 0.035 * Math.sin(TAU * 7.3 * t) + 0.025 * Math.sin(TAU * 11.1 * t + 1.3);
+  if (id === "flutter") { // sawtooth flutter waves, 300/min = 5 Hz
+    const ph = ((t * 5) % 1 + 1) % 1;
+    return 0.2 * (ph < 0.75 ? (ph / 0.75) * 2 - 1 : 1 - ((ph - 0.75) / 0.25) * 2) - 0.02;
+  }
+  return 0.008 * Math.sin(TAU * 0.18 * t); // gentle baseline wander
+}
+
+/* Sampler over a time window [from, to]; beats generated once. */
+function makeSampler(id, hr, from, to) {
+  const beats = generateBeats(id, hr, to + 1);
+  const rr = hr > 0 ? 60 / hr : 1;
+  return function (t) {
+    let v = baseline(id, t);
+    for (let i = 0; i < beats.length; i++) {
+      const b = beats[i];
+      const anchor = b.qrs != null ? b.qrs : b.p;
+      if (anchor < t - 1.2) continue;
+      if (anchor > t + 1.2) break;
+      v += beatValue(b, t, rr);
+    }
+    return v;
+  };
+}
+function sampleAt(id, t, hr) {
+  const r = RHYTHM_BY_ID[id];
+  const rate = hr != null ? hr : (r ? r.hr : 72);
+  return makeSampler(id, rate, 0, t + 1)(t);
+}
+function waveform(id, duration, hr, sampleRate) {
+  const r = RHYTHM_BY_ID[id];
+  const rate = hr != null ? hr : (r ? r.hr : 72);
+  const sr = sampleRate || 250;
+  const f = makeSampler(id, rate, 0, duration);
+  const out = new Array(Math.floor(duration * sr));
+  for (let i = 0; i < out.length; i++) out[i] = f(i / sr);
+  return out;
+}
+/* Simple R-peak analysis: threshold crossings with refractory period. */
+function analyze(samples, sampleRate) {
+  const sr = sampleRate || 250;
+  let max = -Infinity, min = Infinity, sumSq = 0;
+  for (const v of samples) { if (v > max) max = v; if (v < min) min = v; sumSq += v * v; }
+  const peaks = [];
+  let lastPeak = -Infinity;
+  for (let i = 1; i < samples.length - 1; i++) {
+    if (samples[i] > 0.5 && samples[i] >= samples[i - 1] && samples[i] >= samples[i + 1]) {
+      const t = i / sr;
+      if (t - lastPeak >= 0.25) { peaks.push(t); lastPeak = t; }
+    }
+  }
+  let meanRR = null, sdRR = null;
+  if (peaks.length > 2) {
+    const rrs = [];
+    for (let i = 1; i < peaks.length; i++) rrs.push(peaks[i] - peaks[i - 1]);
+    meanRR = rrs.reduce((a, b) => a + b, 0) / rrs.length;
+    sdRR = Math.sqrt(rrs.reduce((a, b) => a + (b - meanRR) * (b - meanRR), 0) / rrs.length);
+  }
+  return {
+    peakCount: peaks.length, peaks: peaks,
+    meanHR: meanRR ? 60 / meanRR : null, meanRR: meanRR, sdRR: sdRR,
+    maxAmp: max, minAmp: min,
+    rms: samples.length ? Math.sqrt(sumSq / samples.length) : 0,
+  };
+}
+function ventricularRate(id, hr) {
+  if (id === "vfib" || id === "asystole") return 0;
+  if (id === "avblock") return hr * 0.75; // 3 of 4 P waves conduct
+  return hr;
+}
+</script>
+<script>
+"use strict";
+/* ============ App state, quiz, rendering, DOM wiring ============ */
+const state = {
+  rhythmId: "nsr", hr: 72, playing: true, sweep: 6, beep: false,
+  time: 0, quiz: null,
+};
+let quizRng = Math.random;
+
+function startQuiz(seed) {
+  quizRng = seed != null ? mulberry32(seed) : Math.random;
+  state.quiz = { active: true, answerId: null, options: [], score: 0, total: 0, streak: 0, bestStreak: 0, answered: false, lastCorrect: null };
+  nextQuizQuestion();
+  return state.quiz;
+}
+function nextQuizQuestion() {
+  const q = state.quiz;
+  if (!q) return null;
+  let answer;
+  do { answer = RHYTHMS[Math.floor(quizRng() * RHYTHMS.length)]; }
+  while (RHYTHMS.length > 1 && answer.id === q.answerId);
+  const pool = RHYTHMS.filter(r => r.id !== answer.id);
+  const distractors = [];
+  while (distractors.length < 3) {
+    const c = pool[Math.floor(quizRng() * pool.length)];
+    if (!distractors.includes(c)) distractors.push(c);
+  }
+  const options = [answer].concat(distractors);
+  for (let i = options.length - 1; i > 0; i--) { // Fisher–Yates with quiz rng
+    const j = Math.floor(quizRng() * (i + 1));
+    const tmp = options[i]; options[i] = options[j]; options[j] = tmp;
+  }
+  q.answerId = answer.id;
+  q.options = options.map(r => r.id);
+  q.answered = false;
+  q.lastCorrect = null;
+  state.rhythmId = answer.id;
+  state.hr = answer.hr;
+  state.time = 0;
+  return q;
+}
+function answerQuiz(choiceId) {
+  const q = state.quiz;
+  if (!q || !q.active || q.answered) return null;
+  const correct = choiceId === q.answerId;
+  q.answered = true;
+  q.lastChoice = choiceId;
+  q.lastCorrect = correct;
+  q.total++;
+  if (correct) { q.score++; q.streak++; if (q.streak > q.bestStreak) q.bestStreak = q.streak; }
+  else q.streak = 0;
+  return { correct: correct, answerId: q.answerId, score: q.score, total: q.total, streak: q.streak };
+}
+function endQuiz() { state.quiz = null; }
+
+function selectRhythm(id, hr) {
+  const r = RHYTHM_BY_ID[id];
+  if (!r) return null;
+  state.rhythmId = id;
+  state.hr = hr != null ? hr : r.hr;
+  state.time = 0;
+  syncUI();
+  return r;
+}
+function setHr(hr) {
+  const r = RHYTHM_BY_ID[state.rhythmId];
+  if (r && r.hrMax > 0) hr = Math.min(r.hrMax, Math.max(r.hrMin, hr));
+  state.hr = hr;
+  syncUI();
+  return state.hr;
+}
+function tick(dtMs) {
+  if (state.playing) state.time += dtMs / 1000;
+  return state.time;
+}
+
+/* Draw the monitor: grid + scrolling trace ending at state.time. ctx may be null (jsdom). */
+function render(ctx, w, h) {
+  if (!ctx) return false;
+  const win = state.sweep;
+  const tEnd = Math.max(state.time, win);
+  const f = makeSampler(state.rhythmId, state.hr, tEnd - win, tEnd);
+  ctx.fillStyle = "#04140a"; ctx.fillRect(0, 0, w, h);
+  const midY = h * 0.55, amp = h * 0.36;
+  // grid: minor every 0.2 s, major every 1 s; horizontal every 0.25 amplitude
+  ctx.lineWidth = 1;
+  for (let s = 0; s <= win; s += 0.2) {
+    const x = (s / win) * w;
+    ctx.strokeStyle = Math.abs(s % 1) < 0.01 ? "rgba(46,230,107,0.28)" : "rgba(46,230,107,0.10)";
+    ctx.beginPath(); ctx.moveTo(x, 0); ctx.lineTo(x, h); ctx.stroke();
+  }
+  for (let a = -1; a <= 1.5; a += 0.25) {
+    const y = midY - a * amp;
+    ctx.strokeStyle = a === 0 ? "rgba(46,230,107,0.35)" : "rgba(46,230,107,0.10)";
+    ctx.beginPath(); ctx.moveTo(0, y); ctx.lineTo(w, y); ctx.stroke();
+  }
+  ctx.strokeStyle = "#2ee66b"; ctx.lineWidth = 2.2;
+  ctx.beginPath();
+  const steps = Math.max(200, Math.floor(w));
+  for (let i = 0; i <= steps; i++) {
+    const t = tEnd - win + (i / steps) * win;
+    const x = (i / steps) * w, y = midY - f(t) * amp;
+    if (i === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y);
+  }
+  ctx.stroke();
+  const headY = midY - f(tEnd) * amp;
+  ctx.fillStyle = "#b6ffd0";
+  ctx.beginPath(); ctx.arc(w - 3, headY, 3.5, 0, TAU); ctx.fill();
+  return true;
+}
+
+/* ---- DOM ---- */
+const $ = id => document.getElementById(id);
+const canvas = $("ecg");
+const ctx = canvas && canvas.getContext ? canvas.getContext("2d") : null;
+
+function buildRhythmGrid() {
+  const grid = $("rhythmGrid");
+  grid.innerHTML = "";
+  RHYTHMS.forEach(r => {
+    const b = document.createElement("button");
+    b.className = "btn"; b.dataset.rhythm = r.id;
+    b.setAttribute("aria-pressed", r.id === state.rhythmId ? "true" : "false");
+    b.innerHTML = "";
+    b.appendChild(document.createTextNode(r.name));
+    const sm = document.createElement("small");
+    sm.textContent = r.en + (r.hr ? " · 約 " + r.hr + " bpm" : "");
+    b.appendChild(sm);
+    b.addEventListener("click", () => { if (state.quiz && state.quiz.active && !state.quiz.answered) return; endQuiz(); renderQuiz(); selectRhythm(r.id); });
+    grid.appendChild(b);
+  });
+}
+function syncUI() {
+  const r = RHYTHM_BY_ID[state.rhythmId];
+  const quizHidden = state.quiz && state.quiz.active && !state.quiz.answered;
+  document.querySelectorAll("[data-rhythm]").forEach(b => {
+    b.setAttribute("aria-pressed", !quizHidden && b.dataset.rhythm === state.rhythmId ? "true" : "false");
+    b.disabled = !!quizHidden;
+  });
+  const slider = $("hrSlider");
+  if (r.hrMax > 0) { slider.min = r.hrMin; slider.max = r.hrMax; slider.disabled = false; }
+  else slider.disabled = true;
+  slider.value = state.hr;
+  $("hrOut").textContent = r.hrMax > 0 ? state.hr + " bpm" : "—";
+  const vr = ventricularRate(state.rhythmId, state.hr);
+  $("statHr").textContent = quizHidden ? "?" : (vr ? Math.round(vr) : "0");
+  $("statRhythm").textContent = quizHidden ? "？？？（測驗中）" : r.name;
+  $("statRr").textContent = vr ? (60 / vr).toFixed(2) : "—";
+  $("statSev").textContent = quizHidden ? "?" : r.sevLabel;
+  $("infoName").textContent = quizHidden ? "？？？" : r.name;
+  $("infoEn").textContent = quizHidden ? "先看波形，選出你的答案" : r.en;
+  const sev = $("infoSev");
+  sev.textContent = quizHidden ? "測驗中" : r.sevLabel;
+  sev.className = "sev " + (quizHidden ? "warn" : r.sev);
+  $("infoDesc").textContent = quizHidden ? "提示：看心率、節律是否規則、有沒有 P 波、QRS 寬窄與 ST 段。" : r.desc;
+  const ul = $("infoFeat");
+  ul.innerHTML = "";
+  (quizHidden ? ["心率快慢？", "RR 間期規則嗎？", "每個 QRS 前有 P 波嗎？", "QRS 窄還是寬？"] : r.features)
+    .forEach(t => { const li = document.createElement("li"); li.textContent = t; ul.appendChild(li); });
+  draw();
+}
+function draw() {
+  if (!ctx || !canvas) return;
+  const w = canvas.clientWidth || canvas.width, h = canvas.clientHeight || canvas.height;
+  const dpr = (typeof window !== "undefined" && window.devicePixelRatio) || 1;
+  if (canvas.width !== Math.round(w * dpr)) { canvas.width = Math.round(w * dpr); canvas.height = Math.round(h * dpr); }
+  if (ctx.setTransform) ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  render(ctx, w, h);
+}
+
+/* Optional beep (WebAudio, fully guarded). */
+let audioCtx = null, lastBeepPeak = -1;
+function maybeBeep() {
+  if (!state.beep || !state.playing) return;
+  try {
+    const AC = window.AudioContext || window.webkitAudioContext;
+    if (!AC) return;
+    if (!audioCtx) audioCtx = new AC();
+    const v = sampleAt(state.rhythmId, state.time, state.hr);
+    const bucket = Math.floor(state.time * 4);
+    if (v > 0.75 && bucket !== lastBeepPeak) {
+      lastBeepPeak = bucket;
+      const o = audioCtx.createOscillator(), g = audioCtx.createGain();
+      o.frequency.value = 880; g.gain.value = 0.05;
+      o.connect(g); g.connect(audioCtx.destination);
+      o.start(); o.stop(audioCtx.currentTime + 0.07);
+    }
+  } catch (e) { /* audio unavailable: stay silent */ }
+}
+
+function renderQuiz() {
+  const area = $("quizArea"), q = state.quiz;
+  $("quizScore").textContent = q
+    ? "得分 " + q.score + " / " + q.total + " · 連勝 " + q.streak
+    : "得分 0 / 0 · 連勝 0";
+  area.innerHTML = "";
+  if (!q || !q.active) {
+    const b = document.createElement("button");
+    b.className = "btn primary"; b.id = "quizStart"; b.textContent = "開始測驗";
+    b.style.marginTop = "10px";
+    b.addEventListener("click", () => { startQuiz(); renderQuiz(); syncUI(); });
+    area.appendChild(b);
+    return;
+  }
+  const opts = document.createElement("div");
+  opts.className = "quiz-opts";
+  q.options.forEach(id => {
+    const b = document.createElement("button");
+    b.className = "btn"; b.dataset.quizOption = id;
+    b.textContent = RHYTHM_BY_ID[id].name;
+    if (q.answered) {
+      b.disabled = true;
+      if (id === q.answerId) b.classList.add("correct");
+      else if (id === q.lastChoice) b.classList.add("wrong");
+    }
+    b.addEventListener("click", () => {
+      const res = answerQuiz(id);
+      if (res && !res.correct) b.classList.add("wrong");
+      renderQuiz(); syncUI();
+    });
+    opts.appendChild(b);
+  });
+  area.appendChild(opts);
+  if (q.answered) {
+    const msg = document.createElement("p");
+    msg.id = "quizFeedback";
+    msg.textContent = (q.lastCorrect ? "✅ 答對了！" : "❌ 不對，") + "這是「" + RHYTHM_BY_ID[q.answerId].name + "」。" + RHYTHM_BY_ID[q.answerId].desc;
+    area.appendChild(msg);
+    const next = document.createElement("button");
+    next.className = "btn primary"; next.id = "quizNext"; next.textContent = "下一題";
+    next.addEventListener("click", () => { nextQuizQuestion(); renderQuiz(); syncUI(); });
+    area.appendChild(next);
+    const end = document.createElement("button");
+    end.className = "btn"; end.id = "quizEnd"; end.textContent = "結束測驗";
+    end.style.marginLeft = "8px";
+    end.addEventListener("click", () => { endQuiz(); renderQuiz(); syncUI(); });
+    area.appendChild(end);
+  }
+}
+
+$("playBtn").addEventListener("click", () => {
+  state.playing = !state.playing;
+  $("playBtn").textContent = state.playing ? "⏸ 暫停" : "▶ 播放";
+  $("playBtn").setAttribute("aria-pressed", state.playing ? "true" : "false");
+});
+$("beepBtn").addEventListener("click", () => {
+  state.beep = !state.beep;
+  $("beepBtn").textContent = state.beep ? "🔊 嗶聲" : "🔇 嗶聲";
+  $("beepBtn").setAttribute("aria-pressed", state.beep ? "true" : "false");
+});
+document.querySelectorAll("[data-sweep]").forEach(b => {
+  b.addEventListener("click", () => {
+    state.sweep = parseFloat(b.dataset.sweep);
+    document.querySelectorAll("[data-sweep]").forEach(x => x.setAttribute("aria-pressed", x === b ? "true" : "false"));
+    draw();
+  });
+});
+$("hrSlider").addEventListener("input", e => setHr(parseFloat(e.target.value)));
+
+buildRhythmGrid();
+renderQuiz();
+syncUI();
+
+let lastTs = null;
+function frame(ts) {
+  if (lastTs != null) tick(ts - lastTs);
+  lastTs = ts;
+  draw();
+  maybeBeep();
+  if (typeof requestAnimationFrame === "function") requestAnimationFrame(frame);
+}
+if (typeof requestAnimationFrame === "function") requestAnimationFrame(frame);
+
+window.__app = {
+  RHYTHMS, RHYTHM_BY_ID, generateBeats, beatValue, baseline, makeSampler,
+  sampleAt, waveform, analyze, ventricularRate,
+  state, selectRhythm, setHr, tick, render,
+  startQuiz, nextQuizQuestion, answerQuiz, endQuiz, syncUI, renderQuiz,
+};
+</script>
+</body>
+</html>
